@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <base target="_top">
+    <meta charset="utf-8">
+    <?!= include_('Stylesheet'); ?>
+  </head>
+  <body>
+    <div id="app" class="app-shell" aria-busy="true">
+      <header class="topbar">
+        <div class="brand-block">
+          <div class="brand-mark" aria-hidden="true">area unit</div>
+          <div>
+            <div id="organizationName" class="organization-name">kantor wilayah</div>
+            <div id="applicationName" class="application-name">Area Listing Viewer</div>
+          </div>
+        </div>
+        <div class="user-block">
+          <span id="userIdentity" class="user-identity">Memverifikasi akun…</span>
+          <span id="userRole" class="role-badge" hidden></span>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <nav class="side-nav" aria-label="Navigasi utama">
+          <p class="nav-heading">MENU UTAMA</p>
+          <button type="button" class="nav-item is-active" data-view="records" aria-current="page">
+            <span class="nav-icon" aria-hidden="true">▤</span>
+            <span>Data per area unit</span>
+          </button>
+          <button type="button" class="nav-item" data-view="guide">
+            <span class="nav-icon" aria-hidden="true">?</span>
+            <span>Panduan</span>
+          </button>
+          <div id="adminNavigation" hidden>
+            <p class="nav-heading nav-heading-secondary">ADMINISTRASI</p>
+            <button type="button" class="nav-item" data-view="status">
+              <span class="nav-icon" aria-hidden="true">✓</span>
+              <span>Status data</span>
+            </button>
+          </div>
+          <div class="nav-footer">
+            <span id="applicationVersion">Versi 1.0.0</span>
+            <span>Internal instansi</span>
+          </div>
+        </nav>
+
+        <main class="main-content">
+          <section id="recordsView" class="view-section" aria-labelledby="recordsTitle">
+            <div class="page-heading">
+              <div>
+                <h1 id="recordsTitle">Data rumah tangga per area unit</h1>
+                <p>Pilih wilayah untuk menampilkan daftar yang telah memenuhi aturan data.</p>
+              </div>
+              <div class="update-note">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span id="lastValidatedAt">Status validasi sedang dimuat</span>
+              </div>
+            </div>
+
+            <section class="filter-panel" aria-labelledby="filterTitle">
+              <div class="section-heading-row">
+                <div>
+                  <h2 id="filterTitle">Pilih wilayah</h2>
+                  <p>Urutan pilihan: kecamatan, kelurahan, lalu area unit.</p>
+                </div>
+                <button id="resetFiltersButton" type="button" class="text-button">Reset pilihan</button>
+              </div>
+              <div class="filter-grid">
+                <div class="field-group">
+                  <label for="districtSelect">Kecamatan</label>
+                  <select id="districtSelect">
+                    <option value="">Pilih kecamatan</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="villageSelect">Kelurahan</label>
+                  <select id="villageSelect" disabled>
+                    <option value="">Pilih kelurahan</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="areaSelect">Area unit</label>
+                  <select id="areaSelect" disabled>
+                    <option value="">Pilih area unit</option>
+                  </select>
+                </div>
+              </div>
+            </section>
+
+            <section id="selectionPrompt" class="empty-panel" aria-live="polite">
+              <div class="empty-symbol" aria-hidden="true">area unit</div>
+              <h2>Belum ada area unit dipilih</h2>
+              <p>Gunakan pilihan wilayah di atas. Nama baru ditampilkan setelah area unit dipilih.</p>
+            </section>
+
+            <section id="recordsPanel" class="records-panel" hidden aria-labelledby="selectedAreaTitle">
+              <div class="records-header">
+                <div class="records-summary">
+                  <div>
+                    <h2 id="selectedAreaTitle">—</h2>
+                    <p id="selectedAreaLocation">—</p>
+                    <p id="selectedAreaId" class="identifier">—</p>
+                  </div>
+                  <div class="count-summary">
+                    <strong id="recordCount">0</strong>
+                    <span>data valid</span>
+                  </div>
+                </div>
+                <div class="search-row">
+                  <div class="search-field">
+                    <label for="recordSearch">Cari pada area unit ini</label>
+                    <input id="recordSearch" type="search" placeholder="Ketik nama atau nomor urut" autocomplete="off">
+                  </div>
+                  <p id="searchStatus" class="search-status" aria-live="polite"></p>
+                </div>
+              </div>
+
+              <div id="recordsTableContainer" class="table-container">
+                <table class="records-table">
+                  <caption class="visually-hidden">Daftar agricultural households pada area unit terpilih</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" class="order-column">No. urut</th>
+                      <th scope="col">Nama</th>
+                      <th scope="col">Kegiatan agricultural</th>
+                    </tr>
+                  </thead>
+                  <tbody id="recordsTableBody"></tbody>
+                </table>
+              </div>
+
+              <div id="noSearchResult" class="inline-empty" hidden>
+                <h3 id="noResultTitle">Data tidak ditemukan</h3>
+                <p id="noResultMessage">Periksa ejaan nama atau nomor urut pada area unit yang sedang dipilih.</p>
+              </div>
+
+              <footer class="records-footer">
+                <span id="retrievedAt">—</span>
+                <span>Data ditampilkan hanya untuk keperluan internal.</span>
+              </footer>
+            </section>
+          </section>
+
+          <section id="guideView" class="view-section" hidden aria-labelledby="guideTitle">
+            <div class="page-heading">
+              <div>
+                <h1 id="guideTitle">Panduan penggunaan</h1>
+                <p>Petunjuk singkat untuk melihat daftar secara aman dan tepat.</p>
+              </div>
+            </div>
+            <div class="guide-grid">
+              <article class="content-panel">
+                <span class="step-number">1</span>
+                <h2>Pilih wilayah berurutan</h2>
+                <p>Pilih kecamatan, kelurahan, lalu area unit. Daftar berikutnya hanya memuat pilihan yang sesuai.</p>
+              </article>
+              <article class="content-panel">
+                <span class="step-number">2</span>
+                <h2>Periksa identitas area unit</h2>
+                <p>Pastikan nama area unit, kelurahan, kecamatan, dan ID yang tampil sudah sesuai sebelum membaca daftar.</p>
+              </article>
+              <article class="content-panel">
+                <span class="step-number">3</span>
+                <h2>Cari dalam area unit aktif</h2>
+                <p>Pencarian hanya memeriksa nama dan nomor urut pada area unit yang telah dipilih, bukan seluruh wilayah.</p>
+              </article>
+              <article class="content-panel warning-panel">
+                <h2>Jaga kerahasiaan data</h2>
+                <p>Jangan membagikan tangkapan layar, menyalin daftar ke grup umum, atau memberikan akses kepada pihak yang tidak berwenang.</p>
+              </article>
+            </div>
+          </section>
+
+          <section id="statusView" class="view-section" hidden aria-labelledby="statusTitle">
+            <div class="page-heading">
+              <div>
+                <h1 id="statusTitle">Status dan validasi data</h1>
+                <p>Ringkasan teknis tanpa menampilkan nama penduduk.</p>
+              </div>
+              <button id="refreshStatusButton" type="button" class="primary-button">Periksa ulang</button>
+            </div>
+            <div id="statusLoading" class="content-panel">Memuat hasil validasi…</div>
+            <div id="statusContent" hidden>
+              <div class="status-grid" aria-label="Ringkasan validasi">
+                <article class="metric-panel"><span>area unit master</span><strong id="statusMasterArea">0</strong></article>
+                <article class="metric-panel"><span>Baris sumber</span><strong id="statusSourceRows">0</strong></article>
+                <article class="metric-panel"><span>Data valid</span><strong id="statusValidRows">0</strong></article>
+                <article class="metric-panel"><span>Baris diabaikan</span><strong id="statusIgnoredRows">0</strong></article>
+              </div>
+              <article class="content-panel status-detail-panel">
+                <div class="section-heading-row">
+                  <div>
+                    <h2>Hasil pemeriksaan</h2>
+                    <p id="statusCheckedAt">—</p>
+                  </div>
+                  <span id="overallStatusBadge" class="overall-status">—</span>
+                </div>
+                <dl class="validation-list">
+                  <div><dt>Duplikasi nomor urut dalam area unit</dt><dd id="statusDuplicateOrders">0</dd></div>
+                  <div><dt>Nilai kategori tidak dikenal</dt><dd id="statusInvalidCategories">0</dd></div>
+                  <div><dt>ID data di luar master</dt><dd id="statusOutsideMaster">0</dd></div>
+                  <div><dt>area unit master tanpa data valid</dt><dd id="statusWithoutData">0</dd></div>
+                </dl>
+              </article>
+            </div>
+          </section>
+
+          <section id="fatalError" class="fatal-error" hidden role="alert">
+            <div class="error-code">AKSES APLIKASI</div>
+            <h1 id="fatalErrorTitle">Aplikasi tidak dapat dibuka</h1>
+            <p id="fatalErrorMessage">Terjadi gangguan saat memuat aplikasi.</p>
+            <p id="fatalRequestId" class="identifier"></p>
+            <button id="retryButton" type="button" class="primary-button">Coba lagi</button>
+          </section>
+        </main>
+      </div>
+
+      <div id="loadingOverlay" class="loading-overlay" role="status" aria-live="polite">
+        <div class="loading-box">
+          <span class="loading-spinner" aria-hidden="true"></span>
+          <span id="loadingMessage">Memverifikasi akses dan memuat metadata…</span>
+        </div>
+      </div>
+    </div>
+    <?!= include_('JavaScript'); ?>
+  </body>
+</html>

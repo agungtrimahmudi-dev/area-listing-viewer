@@ -1,0 +1,372 @@
+<script>
+  (function() {
+    'use strict';
+
+    const state = {
+      bootstrap: null,
+      selectedDistrict: '',
+      selectedVillage: '',
+      selectedAreaId: '',
+      activeArea: null,
+      records: [],
+      activeView: 'records',
+      statusLoaded: false
+    };
+
+    const elements = {};
+
+    document.addEventListener('DOMContentLoaded', function() {
+      cacheElements();
+      bindEvents();
+      initialize();
+    });
+
+    function cacheElements() {
+      [
+        'app', 'organizationName', 'applicationName', 'userIdentity', 'userRole',
+        'adminNavigation', 'applicationVersion', 'lastValidatedAt', 'districtSelect',
+        'villageSelect', 'areaSelect', 'resetFiltersButton', 'selectionPrompt',
+        'recordsPanel', 'selectedAreaTitle', 'selectedAreaLocation', 'selectedAreaId',
+        'recordCount', 'recordSearch', 'searchStatus', 'recordsTableContainer',
+        'recordsTableBody', 'noSearchResult', 'noResultTitle', 'noResultMessage', 'retrievedAt', 'guideView', 'recordsView',
+        'statusView', 'statusLoading', 'statusContent', 'refreshStatusButton',
+        'statusMasterArea', 'statusSourceRows', 'statusValidRows', 'statusIgnoredRows',
+        'statusCheckedAt', 'overallStatusBadge', 'statusDuplicateOrders',
+        'statusInvalidCategories', 'statusOutsideMaster', 'statusWithoutData',
+        'fatalError', 'fatalErrorTitle', 'fatalErrorMessage', 'fatalRequestId',
+        'retryButton', 'loadingOverlay', 'loadingMessage'
+      ].forEach(function(id) { elements[id] = document.getElementById(id); });
+      elements.navItems = Array.from(document.querySelectorAll('.nav-item[data-view]'));
+    }
+
+    function bindEvents() {
+      elements.districtSelect.addEventListener('change', onDistrictChange);
+      elements.villageSelect.addEventListener('change', onVillageChange);
+      elements.areaSelect.addEventListener('change', onAreaChange);
+      elements.recordSearch.addEventListener('input', renderRecords);
+      elements.resetFiltersButton.addEventListener('click', resetFilters);
+      elements.retryButton.addEventListener('click', initialize);
+      elements.refreshStatusButton.addEventListener('click', refreshStatus);
+      elements.navItems.forEach(function(button) {
+        button.addEventListener('click', function() { switchView(button.dataset.view); });
+      });
+    }
+
+    async function initialize() {
+      setLoading(true, 'Memverifikasi akses dan memuat metadata…');
+      hideFatalError();
+      try {
+        const response = await callServer('apiGetBootstrap');
+        state.bootstrap = unwrapResponse(response);
+        applyBootstrap();
+        switchView('records');
+        elements.app.setAttribute('aria-busy', 'false');
+      } catch (error) {
+        showFatalError(error);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function applyBootstrap() {
+      const data = state.bootstrap;
+      elements.organizationName.textContent = data.app.organization;
+      elements.applicationName.textContent = data.app.name;
+      elements.applicationVersion.textContent = 'Versi ' + data.app.version;
+      elements.userIdentity.textContent = data.user.email;
+      elements.userRole.textContent = data.user.role === 'admin' ? 'Admin' : 'Viewer';
+      elements.userRole.hidden = false;
+      elements.adminNavigation.hidden = data.user.role !== 'admin';
+      elements.lastValidatedAt.textContent = data.lastValidatedAt
+        ? 'Validasi terakhir: ' + data.lastValidatedAt
+        : 'Data belum divalidasi oleh admin';
+      populateDistricts();
+    }
+
+    function populateDistricts() {
+      replaceOptions(elements.districtSelect, 'Pilih kecamatan', state.bootstrap.metadata.districts.map(function(item) {
+        return { value: item.name, label: item.name };
+      }));
+    }
+
+    function onDistrictChange() {
+      state.selectedDistrict = elements.districtSelect.value;
+      state.selectedVillage = '';
+      state.selectedAreaId = '';
+      clearRecords();
+
+      const district = getSelectedDistrict();
+      replaceOptions(elements.villageSelect, 'Pilih kelurahan', district ? district.villages.map(function(item) {
+        return { value: item.name, label: item.name };
+      }) : []);
+      elements.villageSelect.disabled = !district;
+      replaceOptions(elements.areaSelect, 'Pilih area unit', []);
+      elements.areaSelect.disabled = true;
+    }
+
+    function onVillageChange() {
+      state.selectedVillage = elements.villageSelect.value;
+      state.selectedAreaId = '';
+      clearRecords();
+
+      const village = getSelectedVillage();
+      replaceOptions(elements.areaSelect, 'Pilih area unit', village ? village.area.map(function(item) {
+        return { value: item.id, label: item.name + ' — ' + item.count + ' data' };
+      }) : []);
+      elements.areaSelect.disabled = !village;
+    }
+
+    async function onAreaChange() {
+      state.selectedAreaId = elements.areaSelect.value;
+      clearRecords();
+      if (!state.selectedAreaId) return;
+
+      setLoading(true, 'Memuat daftar area unit terpilih…');
+      try {
+        const response = await callServer('apiGetAreaRecords', state.selectedAreaId);
+        const data = unwrapResponse(response);
+        state.activeArea = data.area;
+        state.records = data.records;
+        elements.selectedAreaTitle.textContent = data.area.areaName;
+        elements.selectedAreaLocation.textContent = 'Kelurahan ' + titleCase(data.area.village) + ' · Kecamatan ' + titleCase(data.area.district);
+        elements.selectedAreaId.textContent = 'ID area unit ' + data.area.id;
+        elements.recordCount.textContent = formatNumber(data.count);
+        elements.retrievedAt.textContent = 'Dimuat: ' + data.retrievedAt;
+        elements.recordSearch.value = '';
+        elements.selectionPrompt.hidden = true;
+        elements.recordsPanel.hidden = false;
+        renderRecords();
+      } catch (error) {
+        showInlineError(error);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function renderRecords() {
+      const query = normalizeSearch(elements.recordSearch.value);
+      const filtered = state.records.filter(function(record) {
+        if (!query) return true;
+        return normalizeSearch(record.order).includes(query) || normalizeSearch(record.name).includes(query);
+      });
+
+      const fragment = document.createDocumentFragment();
+      filtered.forEach(function(record) {
+        const row = document.createElement('tr');
+        row.appendChild(createCell(record.order, 'No. urut', 'order-cell'));
+        row.appendChild(createCell(record.name, 'Nama', 'record-name'));
+
+        const categoryCell = document.createElement('td');
+        categoryCell.dataset.label = 'Kegiatan agricultural';
+        if (record.categories.length) {
+          const list = document.createElement('div');
+          list.className = 'category-list';
+          record.categories.forEach(function(category) {
+            const tag = document.createElement('span');
+            tag.className = 'category-tag';
+            tag.textContent = category;
+            list.appendChild(tag);
+          });
+          categoryCell.appendChild(list);
+        } else {
+          const empty = document.createElement('span');
+          empty.className = 'category-empty';
+          empty.textContent = 'Tidak ada kategori tercatat';
+          categoryCell.appendChild(empty);
+        }
+        row.appendChild(categoryCell);
+        fragment.appendChild(row);
+      });
+
+      elements.recordsTableBody.replaceChildren(fragment);
+      elements.recordsTableContainer.hidden = filtered.length === 0;
+      elements.noSearchResult.hidden = filtered.length !== 0;
+      if (filtered.length === 0 && !query && state.records.length === 0) {
+        elements.noResultTitle.textContent = 'Tidak ada data valid';
+        elements.noResultMessage.textContent = 'area unit ini tidak mempunyai baris dengan nomor urut dan nama yang sama-sama terisi.';
+      } else {
+        elements.noResultTitle.textContent = 'Data tidak ditemukan';
+        elements.noResultMessage.textContent = 'Periksa ejaan nama atau nomor urut pada area unit yang sedang dipilih.';
+      }
+      elements.searchStatus.textContent = query
+        ? formatNumber(filtered.length) + ' dari ' + formatNumber(state.records.length) + ' data ditemukan'
+        : formatNumber(state.records.length) + ' data ditampilkan';
+    }
+
+    function createCell(value, label, className) {
+      const cell = document.createElement('td');
+      cell.dataset.label = label;
+      if (className) cell.className = className;
+      cell.textContent = value;
+      return cell;
+    }
+
+    function resetFilters() {
+      state.selectedDistrict = '';
+      state.selectedVillage = '';
+      state.selectedAreaId = '';
+      elements.districtSelect.value = '';
+      replaceOptions(elements.villageSelect, 'Pilih kelurahan', []);
+      replaceOptions(elements.areaSelect, 'Pilih area unit', []);
+      elements.villageSelect.disabled = true;
+      elements.areaSelect.disabled = true;
+      clearRecords();
+      elements.districtSelect.focus();
+    }
+
+    function clearRecords() {
+      state.activeArea = null;
+      state.records = [];
+      elements.recordSearch.value = '';
+      elements.recordsTableBody.replaceChildren();
+      elements.recordsPanel.hidden = true;
+      elements.selectionPrompt.hidden = false;
+      elements.selectionPrompt.querySelector('h2').textContent = 'Belum ada area unit dipilih';
+      elements.selectionPrompt.querySelector('p').textContent = 'Gunakan pilihan wilayah di atas. Nama baru ditampilkan setelah area unit dipilih.';
+    }
+
+    function switchView(viewName) {
+      if (viewName === 'status' && state.bootstrap && state.bootstrap.user.role !== 'admin') return;
+      state.activeView = viewName;
+      elements.recordsView.hidden = viewName !== 'records';
+      elements.guideView.hidden = viewName !== 'guide';
+      elements.statusView.hidden = viewName !== 'status';
+      elements.fatalError.hidden = true;
+
+      elements.navItems.forEach(function(item) {
+        const active = item.dataset.view === viewName;
+        item.classList.toggle('is-active', active);
+        if (active) item.setAttribute('aria-current', 'page');
+        else item.removeAttribute('aria-current');
+      });
+
+      if (viewName === 'status' && !state.statusLoaded) loadStatus(false);
+    }
+
+    async function loadStatus(forceRefresh) {
+      elements.statusLoading.hidden = false;
+      elements.statusContent.hidden = true;
+      try {
+        const response = await callServer(forceRefresh ? 'apiRefreshDataStatus' : 'apiGetDataStatus');
+        const report = unwrapResponse(response);
+        renderStatus(report);
+        state.statusLoaded = true;
+      } catch (error) {
+        elements.statusLoading.textContent = error.message + (error.requestId ? ' Kode: ' + error.requestId : '');
+      }
+    }
+
+    function refreshStatus() {
+      state.statusLoaded = false;
+      loadStatus(true);
+    }
+
+    function renderStatus(report) {
+      elements.statusMasterArea.textContent = formatNumber(report.masterAreaCount);
+      elements.statusSourceRows.textContent = formatNumber(report.sourceRows);
+      elements.statusValidRows.textContent = formatNumber(report.validRows);
+      elements.statusIgnoredRows.textContent = formatNumber(report.ignoredRows);
+      elements.statusCheckedAt.textContent = 'Diperiksa: ' + report.checkedAt;
+      elements.statusDuplicateOrders.textContent = formatNumber(report.duplicateOrderCount);
+      elements.statusInvalidCategories.textContent = formatNumber(report.invalidCategoryValueCount);
+      elements.statusOutsideMaster.textContent = formatNumber(report.idsOutsideMaster.length);
+      elements.statusWithoutData.textContent = formatNumber(report.masterWithoutValidData.length);
+      elements.overallStatusBadge.textContent = report.status === 'OK' ? 'SESUAI' : 'PERLU PERHATIAN';
+      elements.overallStatusBadge.className = 'overall-status ' + (report.status === 'OK' ? 'is-ok' : 'is-attention');
+      elements.statusLoading.hidden = true;
+      elements.statusContent.hidden = false;
+      elements.lastValidatedAt.textContent = 'Validasi terakhir: ' + report.checkedAt;
+    }
+
+    function getSelectedDistrict() {
+      if (!state.bootstrap || !state.selectedDistrict) return null;
+      return state.bootstrap.metadata.districts.find(function(item) { return item.name === state.selectedDistrict; }) || null;
+    }
+
+    function getSelectedVillage() {
+      const district = getSelectedDistrict();
+      if (!district || !state.selectedVillage) return null;
+      return district.villages.find(function(item) { return item.name === state.selectedVillage; }) || null;
+    }
+
+    function replaceOptions(select, placeholder, options) {
+      const fragment = document.createDocumentFragment();
+      const initial = document.createElement('option');
+      initial.value = '';
+      initial.textContent = placeholder;
+      fragment.appendChild(initial);
+      options.forEach(function(item) {
+        const option = document.createElement('option');
+        option.value = item.value;
+        option.textContent = item.label;
+        fragment.appendChild(option);
+      });
+      select.replaceChildren(fragment);
+      select.value = '';
+    }
+
+    function callServer(method) {
+      const args = Array.prototype.slice.call(arguments, 1);
+      return new Promise(function(resolve, reject) {
+        const runner = google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler(function(error) {
+            reject({ message: 'Tidak dapat menghubungi layanan aplikasi.', detail: error && error.message ? error.message : '' });
+          });
+        if (method === 'apiGetBootstrap') runner.apiGetBootstrap();
+        else if (method === 'apiGetAreaRecords') runner.apiGetAreaRecords(args[0]);
+        else if (method === 'apiGetDataStatus') runner.apiGetDataStatus();
+        else if (method === 'apiRefreshDataStatus') runner.apiRefreshDataStatus();
+        else reject({ message: 'Metode layanan tidak dikenal.' });
+      });
+    }
+
+    function unwrapResponse(response) {
+      if (response && response.ok) return response.data;
+      const error = response && response.error ? response.error : { message: 'Respons aplikasi tidak valid.' };
+      throw {
+        message: error.message || 'Aplikasi mengalami gangguan.',
+        code: error.code || 'UNKNOWN_ERROR',
+        requestId: response && response.requestId ? response.requestId : ''
+      };
+    }
+
+    function setLoading(active, message) {
+      if (message) elements.loadingMessage.textContent = message;
+      elements.loadingOverlay.hidden = !active;
+      elements.app.setAttribute('aria-busy', String(active));
+    }
+
+    function showFatalError(error) {
+      elements.recordsView.hidden = true;
+      elements.guideView.hidden = true;
+      elements.statusView.hidden = true;
+      elements.fatalErrorTitle.textContent = error.code === 'ACCESS_DENIED' ? 'Akses ditolak' : 'Aplikasi tidak dapat dibuka';
+      elements.fatalErrorMessage.textContent = error.message || 'Terjadi gangguan saat memuat aplikasi.';
+      elements.fatalRequestId.textContent = error.requestId ? 'Kode kejadian: ' + error.requestId : '';
+      elements.fatalError.hidden = false;
+    }
+
+    function hideFatalError() {
+      elements.fatalError.hidden = true;
+    }
+
+    function showInlineError(error) {
+      clearRecords();
+      elements.selectionPrompt.querySelector('h2').textContent = 'Data area unit tidak dapat dimuat';
+      elements.selectionPrompt.querySelector('p').textContent = (error.message || 'Terjadi gangguan.') + (error.requestId ? ' Kode kejadian: ' + error.requestId : '');
+    }
+
+    function normalizeSearch(value) {
+      return String(value || '').toLocaleLowerCase('id-ID').replace(/\s+/g, ' ').trim();
+    }
+
+    function titleCase(value) {
+      return String(value || '').toLocaleLowerCase('id-ID').replace(/(^|[\s-])\S/g, function(letter) { return letter.toLocaleUpperCase('id-ID'); });
+    }
+
+    function formatNumber(value) {
+      return new Intl.NumberFormat('id-ID').format(Number(value) || 0);
+    }
+  })();
+</script>

@@ -1,0 +1,14 @@
+# Secrets and project identity
+.env
+.clasp.json
+*.local.md
+credentials.json
+token.json
+
+# Local tooling
+node_modules/
+.vscode/
+.idea/
+.tmp/
+Thumbs.db
+desktop.ini
